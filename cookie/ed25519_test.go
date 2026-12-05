@@ -333,3 +333,16 @@ func TestEd25519SignThenVerify(t *testing.T) {
 		t.Fatal("unexpected error:", err)
 	}
 }
+
+func TestEd25519SignerVerifier(t *testing.T) {
+	testSignerVerifier(t, signerVerifierTestVectors{
+		newFunc: func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewEd25519SignerVerifier(context, conf)
+		},
+		privKeyPem:     testPrivKeyEd25519Pem,
+		pubKeyPem:      testPubKeyEd25519Pem,
+		invalidPrivPem: []string{testPrivKeyEcDSA224Pem, testPubKeyEd25519Pem},
+		invalidPubPem:  []string{testPubKeyEcDSA224Pem, testPrivKeyEd25519Pem},
+		signature:      testSignatureEd25519Bytes,
+	})
+}

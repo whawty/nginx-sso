@@ -5,7 +5,8 @@ the web. For this purpose the agent hosts a login form to prompt users for login
 These credentials are then verified using the configured authentication backend and in case they
 match a session cookie will be generated. The cookie is signed using an asymmetric signature
 algorithm and can whence be verfied by other whawty-nginx-sso instances which don't need to have
-access to the private signing key.
+access to the private signing key. Supported signature algorithms are Ed25519, Ed448, ECDSA with
+P-384 and the post-quantum algorithm ML-DSA-44.
 To control the access to services the whawty-nginx-sso agent offers a endpoint intended to be
 used with the [ngx_http_auth_request_module](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html).
 Depending on the cookie options configured the session-cookies generated can be used for all

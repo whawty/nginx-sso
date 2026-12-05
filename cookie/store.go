@@ -49,6 +49,9 @@ const (
 	DefaultCookieName = "whawty-nginx-sso"
 	DefaultExpire     = 24 * time.Hour
 	metricsSubsystem  = "cookie"
+
+	// MaxCookieSize is the maximum size of name and value of a cookie which browsers accept.
+	MaxCookieSize = 4096
 )
 
 var (
@@ -66,8 +69,59 @@ var (
 )
 
 type SignerVerifierConfig struct {
-	Name    string         `yaml:"name"`
-	Ed25519 *Ed25519Config `yaml:"ed25519"`
+	Name      string     `yaml:"name"`
+	Ed25519   *KeyConfig `yaml:"ed25519"`
+	Ed448     *KeyConfig `yaml:"ed448"`
+	ECDSAP384 *KeyConfig `yaml:"ecdsa-p384"`
+	MLDSA44   *KeyConfig `yaml:"ml-dsa-44"`
+}
+
+type keyAlgorithm struct {
+	name    string
+	option  string // the name of the option in SignerVerifierConfig
+	conf    *KeyConfig
+	newFunc func(context string, conf *KeyConfig) (SignerVerifier, error)
+	// generateFunc returns a new DER encoded PKCS#8 private key and the PKIX public key
+	generateFunc func() (privDER, pubDER []byte, err error)
+}
+
+func (key *SignerVerifierConfig) algorithms() []keyAlgorithm {
+	return []keyAlgorithm{
+		{"Ed25519", "ed25519", key.Ed25519, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewEd25519SignerVerifier(context, conf)
+		}, generateEd25519Key},
+		{"Ed448", "ed448", key.Ed448, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewEd448SignerVerifier(context, conf)
+		}, generateEd448Key},
+		{"ECDSA P-384", "ecdsa-p384", key.ECDSAP384, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewECDSAP384SignerVerifier(context, conf)
+		}, generateECDSAP384Key},
+		{"ML-DSA-44", "ml-dsa-44", key.MLDSA44, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewMLDSA44SignerVerifier(context, conf)
+		}, generateMLDSA44Key},
+	}
+}
+
+func (key *SignerVerifierConfig) newSignerVerifier(context string) (SignerVerifier, error) {
+	var algo *keyAlgorithm
+	for _, a := range key.algorithms() {
+		if a.conf == nil {
+			continue
+		}
+		if algo != nil {
+			return nil, fmt.Errorf("failed to load key '%s': only one algorithm may be configured per key", key.Name)
+		}
+		algo = &a
+	}
+	if algo == nil {
+		return nil, fmt.Errorf("failed to load key '%s': no valid type-specific config found", key.Name)
+	}
+
+	s, err := algo.newFunc(context, algo.conf)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load %s key '%s': %v", algo.name, key.Name, err)
+	}
+	return s, nil
 }
 
 type StoreSyncConfig struct {
@@ -228,14 +282,8 @@ func NewStore(conf *Config, prom prometheus.Registerer, infoLog, dbgLog *log.Log
 func (st *Store) initKeys(conf *Config) (err error) {
 	for _, key := range conf.Keys {
 		var s SignerVerifier
-		if key.Ed25519 != nil {
-			s, err = NewEd25519SignerVerifier(conf.Name+"_"+key.Name, key.Ed25519)
-			if err != nil {
-				return fmt.Errorf("failed to load Ed25519 key '%s': %v", key.Name, err)
-			}
-		}
-		if s == nil {
-			return fmt.Errorf("failed to load key '%s': no valid type-specific config found", key.Name)
+		if s, err = key.newSignerVerifier(conf.Name + "_" + key.Name); err != nil {
+			return
 		}
 
 		st.keys = append(st.keys, s)
@@ -452,6 +500,12 @@ func (st *Store) New(username string, ai AgentInfo) (value string, opts Options,
 	if v.signature, err = st.signer.Sign(v.payload); err != nil {
 		return
 	}
+	encoded := v.String()
+	// browsers silently drop cookies which are too big, which would be hard to debug
+	if size := len(st.conf.Name) + 1 + len(encoded); size > MaxCookieSize {
+		err = fmt.Errorf("session cookie would be too big (%d bytes, browsers accept at most %d)", size, MaxCookieSize)
+		return
+	}
 
 	if err = st.backend.Save(SessionFull{Session: Session{ID: id, SessionBase: s}, Agent: ai}); err != nil {
 		return
@@ -460,7 +514,7 @@ func (st *Store) New(username string, ai AgentInfo) (value string, opts Options,
 
 	cookiesCreated.Inc()
 	opts.fromConfig(st.conf)
-	value = v.String()
+	value = encoded
 	return
 }
 

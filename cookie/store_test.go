@@ -33,6 +33,7 @@ package cookie
 import (
 	"bytes"
 	"crypto/ed25519"
+	"strings"
 	"testing"
 	"time"
 
@@ -589,4 +590,126 @@ func TestListRevoked(t *testing.T) {
 	}
 
 	// TODO: actually compare session IDs and in revocation list with expected sessions
+}
+
+type testAlgorithmKey struct {
+	priv SignerVerifierConfig
+	pub  SignerVerifierConfig
+}
+
+// testAlgorithmKeys returns a private and a public key configuration for each supported algorithm
+func testAlgorithmKeys() []testAlgorithmKey {
+	return []testAlgorithmKey{
+		{
+			SignerVerifierConfig{Name: "ed25519", Ed25519: &KeyConfig{PrivKeyData: &testPrivKeyEd25519Pem}},
+			SignerVerifierConfig{Name: "ed25519", Ed25519: &KeyConfig{PubKeyData: &testPubKeyEd25519Pem}},
+		},
+		{
+			SignerVerifierConfig{Name: "ed448", Ed448: &KeyConfig{PrivKeyData: &testPrivKeyEd448Pem}},
+			SignerVerifierConfig{Name: "ed448", Ed448: &KeyConfig{PubKeyData: &testPubKeyEd448Pem}},
+		},
+		{
+			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PrivKeyData: &testPrivKeyECDSAP384Pem}},
+			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PubKeyData: &testPubKeyECDSAP384Pem}},
+		},
+		{
+			SignerVerifierConfig{Name: "ml-dsa-44", MLDSA44: &KeyConfig{PrivKeyData: &testPrivKeyMLDSA44Pem}},
+			SignerVerifierConfig{Name: "ml-dsa-44", MLDSA44: &KeyConfig{PubKeyData: &testPubKeyMLDSA44Pem}},
+		},
+	}
+}
+
+func TestOneAlgorithmPerKey(t *testing.T) {
+	conf := &Config{}
+	conf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+	conf.Keys = []SignerVerifierConfig{{
+		Name:      "two-algorithms",
+		Ed25519:   &KeyConfig{PubKeyData: &testPubKeyEd25519Pem},
+		ECDSAP384: &KeyConfig{PubKeyData: &testPubKeyECDSAP384Pem},
+	}}
+	if _, err := NewStore(conf, nil, nil, nil); err == nil {
+		t.Fatal("initializing store with a key which configures more than one algorithm should fail")
+	}
+}
+
+func TestNewThenVerifyMixedAlgorithms(t *testing.T) {
+	keys := testAlgorithmKeys()
+
+	verifyConf := &Config{Name: "mixed"}
+	verifyConf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+	for _, key := range keys {
+		verifyConf.Keys = append(verifyConf.Keys, key.pub)
+	}
+	verifier, err := NewStore(verifyConf, nil, nil, nil)
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+
+	for _, key := range keys {
+		signConf := &Config{Name: "mixed"}
+		signConf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+		signConf.Keys = []SignerVerifierConfig{key.priv}
+		signer, err := NewStore(signConf, nil, nil, nil)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+
+		value, _, err := signer.New("test-user", AgentInfo{})
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		session, err := verifier.Verify(value)
+		if err != nil {
+			t.Fatalf("verifying cookie signed with %s failed: %v", signer.signer.Algo(), err)
+		}
+		if session.Username != "test-user" {
+			t.Fatalf("verifying cookie signed with %s returned wrong username: %s", signer.signer.Algo(), session.Username)
+		}
+
+		signed, err := signer.ListRevoked()
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		if _, err = verifier.verifyAndDecodeSignedRevocationList(signed); err != nil {
+			t.Fatalf("verifying revocation list signed with %s failed: %v", signer.signer.Algo(), err)
+		}
+
+		otherName := &Config{Name: "other"}
+		otherName.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+		otherName.Keys = []SignerVerifierConfig{key.pub}
+		other, err := NewStore(otherName, nil, nil, nil)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		if _, err = other.Verify(value); err == nil {
+			t.Fatalf("cookie signed with %s for another cookie name must not be valid", signer.signer.Algo())
+		}
+	}
+}
+
+func TestCookieSize(t *testing.T) {
+	for _, key := range testAlgorithmKeys() {
+		conf := &Config{Name: "__Secure-" + DefaultCookieName}
+		conf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+		conf.Keys = []SignerVerifierConfig{key.priv}
+		st, err := NewStore(conf, nil, nil, nil)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+
+		// usernames up to 255 bytes must work with all algorithms
+		value, _, err := st.New(strings.Repeat("u", 255), AgentInfo{})
+		if err != nil {
+			t.Fatalf("creating cookie using %s failed: %v", st.signer.Algo(), err)
+		}
+		if size := len(conf.Name) + 1 + len(value); size > MaxCookieSize {
+			t.Fatalf("cookie created using %s is too big: %d bytes", st.signer.Algo(), size)
+		}
+
+		// New must refuse to create cookies which browsers would drop
+		value, _, err = st.New(strings.Repeat("u", MaxCookieSize), AgentInfo{})
+		if err == nil || value != "" {
+			t.Fatalf("creating a cookie which is too big using %s should fail", st.signer.Algo())
+		}
+	}
 }

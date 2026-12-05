@@ -34,6 +34,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/urfave/cli"
 	"github.com/whawty/nginx-sso/auth"
@@ -104,6 +105,28 @@ func main() {
 			Name:   "run",
 			Usage:  "run the sso backend",
 			Action: cmdRun,
+		},
+		{
+			Name:  "genkey",
+			Usage: "generate a key to sign the session cookies",
+			Description: "Generates a new key for the given algorithm and writes the PEM encoded private and\n" +
+				"   public key to stdout or the given files. Existing files are never overwritten.\n" +
+				"   Supported algorithms: " + strings.Join(cookie.Algorithms(), ", "),
+			Flags: []cli.Flag{
+				cli.StringFlag{
+					Name:  "algorithm, a",
+					Usage: "the signature algorithm: " + strings.Join(cookie.Algorithms(), ", "),
+				},
+				cli.StringFlag{
+					Name:  "private-key",
+					Usage: "write the private key to this file instead of stdout",
+				},
+				cli.StringFlag{
+					Name:  "public-key",
+					Usage: "write the public key to this file instead of stdout",
+				},
+			},
+			Action: cmdGenKey,
 		},
 	}
 
