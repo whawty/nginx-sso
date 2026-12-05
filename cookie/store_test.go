@@ -605,6 +605,10 @@ func testAlgorithmKeys() []testAlgorithmKey {
 			SignerVerifierConfig{Name: "ed25519", Ed25519: &KeyConfig{PubKeyData: &testPubKeyEd25519Pem}},
 		},
 		{
+			SignerVerifierConfig{Name: "ed448", Ed448: &KeyConfig{PrivKeyData: &testPrivKeyEd448Pem}},
+			SignerVerifierConfig{Name: "ed448", Ed448: &KeyConfig{PubKeyData: &testPubKeyEd448Pem}},
+		},
+		{
 			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PrivKeyData: &testPrivKeyECDSAP384Pem}},
 			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PubKeyData: &testPubKeyECDSAP384Pem}},
 		},

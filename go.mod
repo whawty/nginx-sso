@@ -3,6 +3,7 @@ module github.com/whawty/nginx-sso
 go 1.27.4
 
 require (
+	github.com/cloudflare/circl v1.6.5
 	github.com/flosch/go-humanize v0.0.0-20140728123800-3ba51eabe506
 	github.com/flosch/pongo2/v6 v6.1.0
 	github.com/fsnotify/fsnotify v1.10.1

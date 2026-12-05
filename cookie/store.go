@@ -71,6 +71,7 @@ var (
 type SignerVerifierConfig struct {
 	Name      string     `yaml:"name"`
 	Ed25519   *KeyConfig `yaml:"ed25519"`
+	Ed448     *KeyConfig `yaml:"ed448"`
 	ECDSAP384 *KeyConfig `yaml:"ecdsa-p384"`
 	MLDSA44   *KeyConfig `yaml:"ml-dsa-44"`
 }
@@ -85,6 +86,9 @@ func (key *SignerVerifierConfig) algorithms() []keyAlgorithm {
 	return []keyAlgorithm{
 		{"Ed25519", key.Ed25519, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewEd25519SignerVerifier(context, conf)
+		}},
+		{"Ed448", key.Ed448, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewEd448SignerVerifier(context, conf)
 		}},
 		{"ECDSA P-384", key.ECDSAP384, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewECDSAP384SignerVerifier(context, conf)
