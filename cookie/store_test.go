@@ -33,6 +33,7 @@ package cookie
 import (
 	"bytes"
 	"crypto/ed25519"
+	"strings"
 	"testing"
 	"time"
 
@@ -607,6 +608,10 @@ func testAlgorithmKeys() []testAlgorithmKey {
 			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PrivKeyData: &testPrivKeyECDSAP384Pem}},
 			SignerVerifierConfig{Name: "ecdsa-p384", ECDSAP384: &KeyConfig{PubKeyData: &testPubKeyECDSAP384Pem}},
 		},
+		{
+			SignerVerifierConfig{Name: "ml-dsa-44", MLDSA44: &KeyConfig{PrivKeyData: &testPrivKeyMLDSA44Pem}},
+			SignerVerifierConfig{Name: "ml-dsa-44", MLDSA44: &KeyConfig{PubKeyData: &testPubKeyMLDSA44Pem}},
+		},
 	}
 }
 
@@ -674,6 +679,33 @@ func TestNewThenVerifyMixedAlgorithms(t *testing.T) {
 		}
 		if _, err = other.Verify(value); err == nil {
 			t.Fatalf("cookie signed with %s for another cookie name must not be valid", signer.signer.Algo())
+		}
+	}
+}
+
+func TestCookieSize(t *testing.T) {
+	for _, key := range testAlgorithmKeys() {
+		conf := &Config{Name: "__Secure-" + DefaultCookieName}
+		conf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+		conf.Keys = []SignerVerifierConfig{key.priv}
+		st, err := NewStore(conf, nil, nil, nil)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+
+		// usernames up to 255 bytes must work with all algorithms
+		value, _, err := st.New(strings.Repeat("u", 255), AgentInfo{})
+		if err != nil {
+			t.Fatalf("creating cookie using %s failed: %v", st.signer.Algo(), err)
+		}
+		if size := len(conf.Name) + 1 + len(value); size > MaxCookieSize {
+			t.Fatalf("cookie created using %s is too big: %d bytes", st.signer.Algo(), size)
+		}
+
+		// New must refuse to create cookies which browsers would drop
+		value, _, err = st.New(strings.Repeat("u", MaxCookieSize), AgentInfo{})
+		if err == nil || value != "" {
+			t.Fatalf("creating a cookie which is too big using %s should fail", st.signer.Algo())
 		}
 	}
 }

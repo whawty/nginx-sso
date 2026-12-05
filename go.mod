@@ -1,6 +1,6 @@
 module github.com/whawty/nginx-sso
 
-go 1.26.10
+go 1.27.4
 
 require (
 	github.com/flosch/go-humanize v0.0.0-20140728123800-3ba51eabe506

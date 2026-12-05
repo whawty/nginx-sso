@@ -49,6 +49,9 @@ const (
 	DefaultCookieName = "whawty-nginx-sso"
 	DefaultExpire     = 24 * time.Hour
 	metricsSubsystem  = "cookie"
+
+	// MaxCookieSize is the maximum size of name and value of a cookie which browsers accept.
+	MaxCookieSize = 4096
 )
 
 var (
@@ -69,6 +72,7 @@ type SignerVerifierConfig struct {
 	Name      string     `yaml:"name"`
 	Ed25519   *KeyConfig `yaml:"ed25519"`
 	ECDSAP384 *KeyConfig `yaml:"ecdsa-p384"`
+	MLDSA44   *KeyConfig `yaml:"ml-dsa-44"`
 }
 
 type keyAlgorithm struct {
@@ -84,6 +88,9 @@ func (key *SignerVerifierConfig) algorithms() []keyAlgorithm {
 		}},
 		{"ECDSA P-384", key.ECDSAP384, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewECDSAP384SignerVerifier(context, conf)
+		}},
+		{"ML-DSA-44", key.MLDSA44, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewMLDSA44SignerVerifier(context, conf)
 		}},
 	}
 }
@@ -486,6 +493,12 @@ func (st *Store) New(username string, ai AgentInfo) (value string, opts Options,
 	if v.signature, err = st.signer.Sign(v.payload); err != nil {
 		return
 	}
+	encoded := v.String()
+	// browsers silently drop cookies which are too big, which would be hard to debug
+	if size := len(st.conf.Name) + 1 + len(encoded); size > MaxCookieSize {
+		err = fmt.Errorf("session cookie would be too big (%d bytes, browsers accept at most %d)", size, MaxCookieSize)
+		return
+	}
 
 	if err = st.backend.Save(SessionFull{Session: Session{ID: id, SessionBase: s}, Agent: ai}); err != nil {
 		return
@@ -494,7 +507,7 @@ func (st *Store) New(username string, ai AgentInfo) (value string, opts Options,
 
 	cookiesCreated.Inc()
 	opts.fromConfig(st.conf)
-	value = v.String()
+	value = encoded
 	return
 }
 
