@@ -33,18 +33,8 @@ package cookie
 import (
 	"crypto/ed25519"
 	"crypto/x509"
-	"encoding/pem"
 	"fmt"
-	"io"
-	"os"
 )
-
-type Ed25519Config struct {
-	PrivKeyFile *string `yaml:"private-key"`
-	PrivKeyData *string `yaml:"private-key-data"`
-	PubKeyFile  *string `yaml:"public-key"`
-	PubKeyData  *string `yaml:"public-key-data"`
-}
 
 type Ed25519SignerVerifier struct {
 	context string
@@ -52,36 +42,12 @@ type Ed25519SignerVerifier struct {
 	pub     ed25519.PublicKey
 }
 
-func loadFile(filename string) ([]byte, error) {
-	f, err := os.Open(filename)
+func loadEd25519PublicKey(conf *Ed25519Config) (ed25519.PublicKey, error) {
+	der, err := loadPublicKeyDER(conf)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close() //nolint:errcheck
-
-	return io.ReadAll(f)
-}
-
-func loadEd25519PublicKey(conf *Ed25519Config) (ed25519.PublicKey, error) {
-	var keyPem []byte
-	if conf.PubKeyData != nil {
-		keyPem = []byte(*conf.PubKeyData)
-	}
-	if conf.PubKeyFile != nil {
-		var err error
-		if keyPem, err = loadFile(*conf.PubKeyFile); err != nil {
-			return nil, err
-		}
-	}
-	if keyPem == nil {
-		return nil, fmt.Errorf("no keys found")
-	}
-
-	pemBlock, _ := pem.Decode(keyPem)
-	if pemBlock == nil || pemBlock.Type != "PUBLIC KEY" {
-		return nil, fmt.Errorf("no valid PEM encoded block found")
-	}
-	keyParsed, err := x509.ParsePKIXPublicKey(pemBlock.Bytes)
+	keyParsed, err := x509.ParsePKIXPublicKey(der)
 	if err != nil {
 		return nil, err
 	}
@@ -93,26 +59,16 @@ func loadEd25519PublicKey(conf *Ed25519Config) (ed25519.PublicKey, error) {
 }
 
 func loadEd25519Keys(conf *Ed25519Config) (ed25519.PrivateKey, ed25519.PublicKey, error) {
-	var keyPem []byte
-	if conf.PrivKeyData != nil {
-		keyPem = []byte(*conf.PrivKeyData)
+	der, err := loadPrivateKeyDER(conf)
+	if err != nil {
+		return nil, nil, err
 	}
-	if conf.PrivKeyFile != nil {
-		var err error
-		if keyPem, err = loadFile(*conf.PrivKeyFile); err != nil {
-			return nil, nil, err
-		}
-	}
-	if keyPem == nil {
+	if der == nil {
 		pub, err := loadEd25519PublicKey(conf)
 		return nil, pub, err
 	}
 
-	pemBlock, _ := pem.Decode(keyPem)
-	if pemBlock == nil || pemBlock.Type != "PRIVATE KEY" {
-		return nil, nil, fmt.Errorf("no valid PEM encoded block found")
-	}
-	keyParsed, err := x509.ParsePKCS8PrivateKey(pemBlock.Bytes)
+	keyParsed, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -125,14 +81,8 @@ func loadEd25519Keys(conf *Ed25519Config) (ed25519.PrivateKey, ed25519.PublicKey
 }
 
 func NewEd25519SignerVerifier(context string, conf *Ed25519Config) (*Ed25519SignerVerifier, error) {
-	if context == "" {
-		return nil, fmt.Errorf("context must not be empty")
-	}
-	if conf.PrivKeyData != nil && conf.PrivKeyFile != nil {
-		return nil, fmt.Errorf("'private-key' and 'public-key-data' are mutually exclusive")
-	}
-	if conf.PubKeyData != nil && conf.PubKeyFile != nil {
-		return nil, fmt.Errorf("'public-key' and 'public-key-data' are mutually exclusive")
+	if err := checkSignerVerifierConfig(context, conf); err != nil {
+		return nil, err
 	}
 
 	priv, pub, err := loadEd25519Keys(conf)
@@ -152,7 +102,7 @@ func (s Ed25519SignerVerifier) CanSign() bool {
 
 func (s Ed25519SignerVerifier) Sign(payload []byte) ([]byte, error) {
 	if s.priv == nil {
-		return nil, fmt.Errorf("")
+		return nil, errNoPrivateKey
 	}
 	return s.priv.Sign(nil, payload, &ed25519.Options{Context: s.context})
 }

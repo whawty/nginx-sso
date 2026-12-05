@@ -66,8 +66,44 @@ var (
 )
 
 type SignerVerifierConfig struct {
-	Name    string         `yaml:"name"`
-	Ed25519 *Ed25519Config `yaml:"ed25519"`
+	Name    string     `yaml:"name"`
+	Ed25519 *KeyConfig `yaml:"ed25519"`
+}
+
+type keyAlgorithm struct {
+	name    string
+	conf    *KeyConfig
+	newFunc func(context string, conf *KeyConfig) (SignerVerifier, error)
+}
+
+func (key *SignerVerifierConfig) algorithms() []keyAlgorithm {
+	return []keyAlgorithm{
+		{"Ed25519", key.Ed25519, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+			return NewEd25519SignerVerifier(context, conf)
+		}},
+	}
+}
+
+func (key *SignerVerifierConfig) newSignerVerifier(context string) (SignerVerifier, error) {
+	var algo *keyAlgorithm
+	for _, a := range key.algorithms() {
+		if a.conf == nil {
+			continue
+		}
+		if algo != nil {
+			return nil, fmt.Errorf("failed to load key '%s': only one algorithm may be configured per key", key.Name)
+		}
+		algo = &a
+	}
+	if algo == nil {
+		return nil, fmt.Errorf("failed to load key '%s': no valid type-specific config found", key.Name)
+	}
+
+	s, err := algo.newFunc(context, algo.conf)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load %s key '%s': %v", algo.name, key.Name, err)
+	}
+	return s, nil
 }
 
 type StoreSyncConfig struct {
@@ -228,14 +264,8 @@ func NewStore(conf *Config, prom prometheus.Registerer, infoLog, dbgLog *log.Log
 func (st *Store) initKeys(conf *Config) (err error) {
 	for _, key := range conf.Keys {
 		var s SignerVerifier
-		if key.Ed25519 != nil {
-			s, err = NewEd25519SignerVerifier(conf.Name+"_"+key.Name, key.Ed25519)
-			if err != nil {
-				return fmt.Errorf("failed to load Ed25519 key '%s': %v", key.Name, err)
-			}
-		}
-		if s == nil {
-			return fmt.Errorf("failed to load key '%s': no valid type-specific config found", key.Name)
+		if s, err = key.newSignerVerifier(conf.Name + "_" + key.Name); err != nil {
+			return
 		}
 
 		st.keys = append(st.keys, s)
