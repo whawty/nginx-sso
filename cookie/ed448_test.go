@@ -182,3 +182,26 @@ func TestLoadEd448Keys(t *testing.T) {
 		t.Fatal("public key derived from openssl private key does not match the openssl public key")
 	}
 }
+
+func TestMarshalEd448Keys(t *testing.T) {
+	priv, pub, err := loadEd448Keys(&KeyConfig{PrivKeyData: &testPrivKeyEd448Pem})
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	privDER, err := marshalEd448PKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	expected, _ := loadPrivateKeyDER(&KeyConfig{PrivKeyData: &testPrivKeyEd448Pem})
+	if !bytes.Equal(privDER, expected) {
+		t.Fatalf("marshalling private key failed, expected: '%#v', got '%#v'", expected, privDER)
+	}
+	pubDER, err := marshalEd448PKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	expected, _ = loadPublicKeyDER(&KeyConfig{PubKeyData: &testPubKeyEd448Pem})
+	if !bytes.Equal(pubDER, expected) {
+		t.Fatalf("marshalling public key failed, expected: '%#v', got '%#v'", expected, pubDER)
+	}
+}

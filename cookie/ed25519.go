@@ -32,6 +32,7 @@ package cookie
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/x509"
 	"fmt"
 )
@@ -109,4 +110,17 @@ func (s Ed25519SignerVerifier) Sign(payload []byte) ([]byte, error) {
 
 func (s Ed25519SignerVerifier) Verify(payload, signature []byte) error {
 	return ed25519.VerifyWithOptions(s.pub, payload, signature, &ed25519.Options{Context: s.context})
+}
+
+func generateEd25519Key() (privDER, pubDER []byte, err error) {
+	var pub ed25519.PublicKey
+	var priv ed25519.PrivateKey
+	if pub, priv, err = ed25519.GenerateKey(rand.Reader); err != nil {
+		return
+	}
+	if privDER, err = x509.MarshalPKCS8PrivateKey(priv); err != nil {
+		return
+	}
+	pubDER, err = x509.MarshalPKIXPublicKey(pub)
+	return
 }

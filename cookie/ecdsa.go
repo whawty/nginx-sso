@@ -129,3 +129,15 @@ func (s ECDSAP384SignerVerifier) Verify(payload, signature []byte) error {
 	}
 	return nil
 }
+
+func generateECDSAP384Key() (privDER, pubDER []byte, err error) {
+	var priv *ecdsa.PrivateKey
+	if priv, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader); err != nil {
+		return
+	}
+	if privDER, err = x509.MarshalPKCS8PrivateKey(priv); err != nil {
+		return
+	}
+	pubDER, err = x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	return
+}

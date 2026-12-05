@@ -31,6 +31,7 @@
 package cookie
 
 import (
+	"crypto/rand"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"fmt"
@@ -111,6 +112,25 @@ func parseEd448PKIXPublicKey(der []byte) (ed448.PublicKey, error) {
 	return ed448.PublicKey(key.PublicKey.Bytes), nil
 }
 
+func marshalEd448PKCS8PrivateKey(priv ed448.PrivateKey) ([]byte, error) {
+	seed, err := asn1.Marshal(priv.Seed())
+	if err != nil {
+		return nil, err
+	}
+	return asn1.Marshal(ed448PKCS8{
+		Version:    0,
+		Algo:       pkix.AlgorithmIdentifier{Algorithm: oidEd448},
+		PrivateKey: seed,
+	})
+}
+
+func marshalEd448PKIXPublicKey(pub ed448.PublicKey) ([]byte, error) {
+	return asn1.Marshal(ed448PKIX{
+		Algo:      pkix.AlgorithmIdentifier{Algorithm: oidEd448},
+		PublicKey: asn1.BitString{Bytes: pub, BitLength: 8 * len(pub)},
+	})
+}
+
 // Ed448SignerVerifier signs using pure Ed448 (RFC 8032) as implemented by
 // github.com/cloudflare/circl.
 type Ed448SignerVerifier struct {
@@ -177,4 +197,17 @@ func (s Ed448SignerVerifier) Verify(payload, signature []byte) error {
 		return fmt.Errorf("invalid signature")
 	}
 	return nil
+}
+
+func generateEd448Key() (privDER, pubDER []byte, err error) {
+	var pub ed448.PublicKey
+	var priv ed448.PrivateKey
+	if pub, priv, err = ed448.GenerateKey(rand.Reader); err != nil {
+		return
+	}
+	if privDER, err = marshalEd448PKCS8PrivateKey(priv); err != nil {
+		return
+	}
+	pubDER, err = marshalEd448PKIXPublicKey(pub)
+	return
 }

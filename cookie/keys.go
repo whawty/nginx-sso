@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 const (
@@ -127,4 +128,32 @@ func loadPublicKeyDER(conf *KeyConfig) ([]byte, error) {
 		return nil, fmt.Errorf("no keys found")
 	}
 	return der, nil
+}
+
+// Algorithms returns the names of the supported signature algorithms as used in the
+// configuration of the keys.
+func Algorithms() (names []string) {
+	for _, a := range (&SignerVerifierConfig{}).algorithms() {
+		names = append(names, a.option)
+	}
+	return
+}
+
+// GenerateKey generates a new key for the given algorithm, see Algorithms(), and returns
+// the PEM encoded private and public key.
+func GenerateKey(algorithm string) (privPem, pubPem []byte, err error) {
+	for _, a := range (&SignerVerifierConfig{}).algorithms() {
+		if a.option != algorithm {
+			continue
+		}
+		var privDER, pubDER []byte
+		if privDER, pubDER, err = a.generateFunc(); err != nil {
+			return
+		}
+		privPem = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privDER})
+		pubPem = pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
+		return
+	}
+	err = fmt.Errorf("unknown algorithm '%s', supported algorithms are: %s", algorithm, strings.Join(Algorithms(), ", "))
+	return
 }

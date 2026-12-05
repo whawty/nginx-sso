@@ -78,24 +78,27 @@ type SignerVerifierConfig struct {
 
 type keyAlgorithm struct {
 	name    string
+	option  string // the name of the option in SignerVerifierConfig
 	conf    *KeyConfig
 	newFunc func(context string, conf *KeyConfig) (SignerVerifier, error)
+	// generateFunc returns a new DER encoded PKCS#8 private key and the PKIX public key
+	generateFunc func() (privDER, pubDER []byte, err error)
 }
 
 func (key *SignerVerifierConfig) algorithms() []keyAlgorithm {
 	return []keyAlgorithm{
-		{"Ed25519", key.Ed25519, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+		{"Ed25519", "ed25519", key.Ed25519, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewEd25519SignerVerifier(context, conf)
-		}},
-		{"Ed448", key.Ed448, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+		}, generateEd25519Key},
+		{"Ed448", "ed448", key.Ed448, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewEd448SignerVerifier(context, conf)
-		}},
-		{"ECDSA P-384", key.ECDSAP384, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+		}, generateEd448Key},
+		{"ECDSA P-384", "ecdsa-p384", key.ECDSAP384, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewECDSAP384SignerVerifier(context, conf)
-		}},
-		{"ML-DSA-44", key.MLDSA44, func(context string, conf *KeyConfig) (SignerVerifier, error) {
+		}, generateECDSAP384Key},
+		{"ML-DSA-44", "ml-dsa-44", key.MLDSA44, func(context string, conf *KeyConfig) (SignerVerifier, error) {
 			return NewMLDSA44SignerVerifier(context, conf)
-		}},
+		}, generateMLDSA44Key},
 	}
 }
 

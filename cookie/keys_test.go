@@ -176,3 +176,42 @@ func testSignerVerifier(t *testing.T, v signerVerifierTestVectors) {
 		}
 	}
 }
+
+func TestGenerateKey(t *testing.T) {
+	if _, _, err := GenerateKey("rsa"); err == nil {
+		t.Fatal("generating a key for an unknown algorithm should fail")
+	}
+
+	algorithms := Algorithms()
+	if len(algorithms) != len((&SignerVerifierConfig{}).algorithms()) {
+		t.Fatalf("Algorithms() returned the wrong number of algorithms: %v", algorithms)
+	}
+	for _, algorithm := range algorithms {
+		privPem, pubPem, err := GenerateKey(algorithm)
+		if err != nil {
+			t.Fatalf("generating %s key failed: %v", algorithm, err)
+		}
+		priv := string(privPem)
+		pub := string(pubPem)
+
+		var signer, verifier SignerVerifier
+		for _, a := range (&SignerVerifierConfig{}).algorithms() {
+			if a.option != algorithm {
+				continue
+			}
+			if signer, err = a.newFunc(testContext, &KeyConfig{PrivKeyData: &priv}); err != nil {
+				t.Fatalf("loading generated %s private key failed: %v", algorithm, err)
+			}
+			if verifier, err = a.newFunc(testContext, &KeyConfig{PubKeyData: &pub}); err != nil {
+				t.Fatalf("loading generated %s public key failed: %v", algorithm, err)
+			}
+		}
+		sig, err := signer.Sign(testMessage)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		if err = verifier.Verify(testMessage, sig); err != nil {
+			t.Fatalf("generated %s public key does not match private key: %v", algorithm, err)
+		}
+	}
+}

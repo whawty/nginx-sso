@@ -132,3 +132,16 @@ func (s MLDSA44SignerVerifier) Sign(payload []byte) ([]byte, error) {
 func (s MLDSA44SignerVerifier) Verify(payload, signature []byte) error {
 	return mldsa.Verify(s.pub, payload, signature, s.opts)
 }
+
+func generateMLDSA44Key() (privDER, pubDER []byte, err error) {
+	var priv *mldsa.PrivateKey
+	if priv, err = mldsa.GenerateKey(mldsa.MLDSA44()); err != nil {
+		return
+	}
+	// this only contains the seed of the private key
+	if privDER, err = x509.MarshalPKCS8PrivateKey(priv); err != nil {
+		return
+	}
+	pubDER, err = x509.MarshalPKIXPublicKey(priv.PublicKey())
+	return
+}
