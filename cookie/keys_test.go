@@ -92,3 +92,87 @@ func TestLoadPEMBlock(t *testing.T) {
 		t.Fatal("loading the same key from data and file should return the same result")
 	}
 }
+
+type signerVerifierTestVectors struct {
+	newFunc        func(context string, conf *KeyConfig) (SignerVerifier, error)
+	privKeyPem     string
+	pubKeyPem      string
+	invalidPrivPem []string
+	invalidPubPem  []string
+	// a signature of testMessage made with the context testContext by some other implementation
+	signature []byte
+}
+
+// testSignerVerifier runs the tests which are the same for all signature algorithms
+func testSignerVerifier(t *testing.T, v signerVerifierTestVectors) {
+	if _, err := v.newFunc(testContext, &KeyConfig{}); err == nil {
+		t.Fatal("initializing Signer/Verifier from empty config should fail")
+	}
+	for _, vector := range append([]string{testNoPemBlocks, testInvalidPubB64Pem, testInvalidPubKeyPem}, v.invalidPubPem...) {
+		if _, err := v.newFunc(testContext, &KeyConfig{PubKeyData: &vector}); err == nil {
+			t.Fatalf("loading public key from invalid key config should fail: %s", vector)
+		}
+	}
+	for _, vector := range append([]string{testNoPemBlocks, testInvalidPrivB64Pem, testInvalidPrivKeyPem}, v.invalidPrivPem...) {
+		if _, err := v.newFunc(testContext, &KeyConfig{PrivKeyData: &vector}); err == nil {
+			t.Fatalf("loading private key from invalid key config should fail: %s", vector)
+		}
+	}
+
+	verifier, err := v.newFunc(testContext, &KeyConfig{PubKeyData: &v.pubKeyPem})
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	if verifier.CanSign() {
+		t.Fatal("initializing Signer/Verifier with Public-Key should not allow signing")
+	}
+	if _, err = verifier.Sign(testMessage); err == nil {
+		t.Fatal("trying to sign using a Signer/Verifier with Public-Key should return an error")
+	}
+
+	signer, err := v.newFunc(testContext, &KeyConfig{PrivKeyData: &v.privKeyPem})
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	if !signer.CanSign() {
+		t.Fatal("initializing Signer/Verifier with Private-Key should allow signing")
+	}
+	if signer.Algo() != verifier.Algo() {
+		t.Fatalf("signer and verifier report different algorithms: %s != %s", signer.Algo(), verifier.Algo())
+	}
+
+	otherContext, err := v.newFunc(testContext+"-other", &KeyConfig{PubKeyData: &v.pubKeyPem})
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+
+	signatures := [][]byte{v.signature}
+	sig, err := signer.Sign(testMessage)
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	signatures = append(signatures, sig)
+
+	for _, sig := range signatures {
+		for _, s := range []SignerVerifier{signer, verifier} {
+			if err = s.Verify(testMessage, sig); err != nil {
+				t.Fatal("unexpected error:", err)
+			}
+			if err = s.Verify([]byte("some other message"), sig); err == nil {
+				t.Fatal("verifing the wrong message must fail")
+			}
+			if err = s.Verify(testMessage, []byte("this is not a signature")); err == nil {
+				t.Fatal("verifing the wrong signature must fail")
+			}
+			if err = s.Verify(testMessage, sig[:len(sig)-1]); err == nil {
+				t.Fatal("verifing a truncated signature must fail")
+			}
+			if err = s.Verify(testMessage, nil); err == nil {
+				t.Fatal("verifing an empty signature must fail")
+			}
+		}
+		if err = otherContext.Verify(testMessage, sig); err == nil {
+			t.Fatal("verifing a signature made for another context must fail")
+		}
+	}
+}
