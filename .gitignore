@@ -1,5 +1,6 @@
 /whawty-nginx-sso
 /cmd/whawty-nginx-sso/whawty-nginx-sso
 /.coverage/
+/bench.txt
 /contrib/whawty-auth-store
 /contrib/db.bolt

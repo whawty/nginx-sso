@@ -41,7 +41,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null | sed -e 's/
 LDFLAGS := $(if $(VERSION),-X main.version=$(VERSION))
 
 all: build
-.PHONY: format vet cover serve-cover clean distclean ui-icons
+.PHONY: format vet bench cover serve-cover clean distclean ui-icons
 
 format:
 	$(GOCMD) fmt ./...
@@ -54,6 +54,16 @@ test: vet
 
 test-verbose: vet
 	$(GOCMD) test -v `$(GOCMD) list ./...`
+
+# Benchmarks, i.e. of the signature algorithms. BENCH selects them by regular
+# expression and BENCH_COUNT says how often each one runs. To compare the
+# algorithms side by side:
+#   make bench BENCH_COUNT=10 | tee bench.txt; benchstat -col /algorithm bench.txt
+BENCH := .
+BENCH_COUNT := 1
+
+bench:
+	$(GOCMD) test -run '^$$' -bench '$(BENCH)' -benchmem -count $(BENCH_COUNT) `$(GOCMD) list ./...`
 
 cover:
 	mkdir -p ./.coverage
