@@ -38,3 +38,54 @@ a.btn { text-decoration: none; }
 .agent-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.5rem; }
 
 time { white-space: nowrap; }
+
+/* the last characters of a session ID, so users can tell sessions with the
+   same browser and operating system apart: <span class="session-id">…</span> */
+.session-id {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  min-height: 1.5rem; padding: 0 0.45rem;
+  border: 1px solid var(--rule); border-radius: 4px;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--mono); font-size: 0.8125rem; font-weight: 600;
+  letter-spacing: 0.04em; line-height: 1;
+  white-space: nowrap;
+}
+.session-id .icon { width: 0.8125rem; height: 0.8125rem; color: var(--muted); }
+
+/* the key the cookie of this device was signed with, shown while hovering or
+   focusing the session ID. Without scripts (see the Content-Security-Policy)
+   this is CSS only:
+   <span class="signature"><button class="session-id">…</button>
+     <span class="signature-tip" role="tooltip">…</span></span> */
+button.session-id { cursor: help; }
+.signature:hover .session-id, .signature .session-id:focus-visible {
+  border-color: var(--accent); background: var(--hover); color: var(--accent);
+}
+.signature:hover .session-id .icon, .signature .session-id:focus-visible .icon { color: var(--accent); }
+/* below the line of the session ID, at the start of the value column */
+#this-device .surface { overflow: visible; }
+.facts > .has-signature { position: relative; }
+.signature-tip {
+  display: none;
+  position: absolute; z-index: 10;
+  left: calc(1.25rem + 9rem + 1rem); top: calc(100% - 0.4rem);
+  grid-template-columns: auto auto; align-items: baseline; gap: 0.3rem 0.9rem;
+  width: max-content; max-width: calc(100% - 1.25rem - 9rem - 1rem);
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 0.875rem; font-weight: 400;
+}
+.signature:hover .signature-tip, .signature:focus-within .signature-tip { display: grid; }
+.signature-label {
+  color: var(--muted);
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.signature-value { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+.signature-value .chip { margin-left: 0.35rem; }
+
+/* base.css stacks label and value of .facts on small screens */
+@media (max-width: 34rem) {
+  .signature-tip { left: 1rem; max-width: calc(100% - 2rem); }
+}

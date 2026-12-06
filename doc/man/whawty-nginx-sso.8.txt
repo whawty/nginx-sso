@@ -206,9 +206,15 @@ logged-in.htmpl gets *login.Title*, *cookie_domain* and *alerts* as well as:
 *others*::
     The other sessions of the user, newest first, with the same values as *current*.
 
+*key*::
+    The key the cookie of the request was signed with: *Name* is its name in *cookie.keys*,
+    *Algo* the signature algorithm and *Signing* is true if the key signs new cookies.
+
 Besides the built-in filters of pongo2 the templates can use *timesince* and *timeuntil*, which
 turn times into "2 hours ago" and "6 days from now", and *ua_icon*: '{{ s.Agent|ua_icon:"Name" }}'
-is the name of the icon of the browser, "OS" and "DeviceType" work the same.
+is the name of the icon of the browser, "OS" and "DeviceType" work the same. *short_id* turns a
+session ID into its last 8 characters, which are random and tell the sessions of a user apart:
+'{{ s.ID|short_id }}'.
 
 
 BUGS

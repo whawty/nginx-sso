@@ -37,6 +37,7 @@ import (
 
 	"github.com/flosch/pongo2/v6"
 	"github.com/mileusna/useragent"
+	"github.com/oklog/ulid/v2"
 	"github.com/whawty/nginx-sso/cookie"
 )
 
@@ -121,5 +122,32 @@ func TestAlertClassAndIcon(t *testing.T) {
 		if a.Class() != want[0] || a.Icon() != want[1] {
 			t.Errorf("level %s: got class %q and icon %q, want %q and %q", level, a.Class(), a.Icon(), want[0], want[1])
 		}
+	}
+}
+
+func TestShortID(t *testing.T) {
+	id := ulid.MustParseStrict("01M90DN8M0NYRCRYDWXJQ8TKZH")
+	if got := ShortID(id); got != "XJQ8TKZH" {
+		t.Errorf("got %q, want %q", got, "XJQ8TKZH")
+	}
+
+	// sessions created within the same millisecond differ in their short IDs
+	now := ulid.Now()
+	a, b := ulid.MustNew(now, ulid.DefaultEntropy()), ulid.MustNew(now, ulid.DefaultEntropy())
+	if ShortID(a) == ShortID(b) {
+		t.Errorf("%s and %s have the same short ID", a, b)
+	}
+}
+
+func TestFilterShortID(t *testing.T) {
+	ctx := pongo2.Context{"session": cookie.Session{ID: ulid.MustParseStrict("01M90DN8M0NYRCRYDWXJQ8TKZH")}}
+
+	got, err := pongo2.Must(pongo2.FromString(`{{ session.ID|short_id }}`)).Execute(ctx)
+	if want := "XJQ8TKZH"; err != nil || got != want {
+		t.Errorf("got %q (error: %v), want %q", got, err, want)
+	}
+
+	if _, err := pongo2.Must(pongo2.FromString(`{{ "01M90DN8M0NYRCRYDWXJQ8TKZH"|short_id }}`)).Execute(ctx); err == nil {
+		t.Error("short_id of a string: no error")
 	}
 }

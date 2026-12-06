@@ -103,18 +103,25 @@ type HandlerContext struct {
 }
 
 func (h *HandlerContext) verifyCookie(c *gin.Context) (*cookie.Session, error) {
-	cookie, err := c.Cookie(h.cookies.Options().Name)
+	session, _, err := h.verifyCookieWithKey(c)
+	return session, err
+}
+
+// verifyCookieWithKey verifies the session cookie like verifyCookie and also
+// returns which key it was signed with.
+func (h *HandlerContext) verifyCookieWithKey(c *gin.Context) (*cookie.Session, cookie.KeyInfo, error) {
+	value, err := c.Cookie(h.cookies.Options().Name)
 	if err != nil {
-		return nil, err
+		return nil, cookie.KeyInfo{}, err
 	}
-	if cookie == "" {
-		return nil, errors.New("no cookie found")
+	if value == "" {
+		return nil, cookie.KeyInfo{}, errors.New("no cookie found")
 	}
-	session, err := h.cookies.Verify(cookie)
+	session, key, err := h.cookies.VerifyWithKey(value)
 	if err != nil {
-		return nil, err
+		return nil, cookie.KeyInfo{}, err
 	}
-	return &session, nil
+	return &session, key, nil
 }
 
 // relativeRedirect sends a redirect to location without turning it into an
@@ -171,11 +178,13 @@ func (h *HandlerContext) redirectTarget(c *gin.Context, target string) string {
 
 // renderLoggedIn shows the sessions of the user of session: "current" is the
 // session of the request including the browser it was created with, "others"
-// are all other sessions of the user, newest first.
-func (h *HandlerContext) renderLoggedIn(c *gin.Context, code int, session *cookie.Session, alerts []ui.Alert) {
+// are all other sessions of the user, newest first. key is the key the cookie
+// of the request was signed with.
+func (h *HandlerContext) renderLoggedIn(c *gin.Context, code int, session *cookie.Session, key cookie.KeyInfo, alerts []ui.Alert) {
 	tmplCtx := pongo2.Context{
 		"login":         h.conf.Login,
 		"session":       session,
+		"key":           key,
 		"cookie_domain": strings.TrimPrefix(h.cookies.Options().Domain, "."),
 	}
 	if sessions, err := h.cookies.ListUser(session.Username); err == nil {
@@ -242,14 +251,14 @@ func (h *HandlerContext) handleLoginGet(c *gin.Context) {
 		alerts = append(alerts, h.ignoredRedirectAlert())
 	}
 
-	session, err := h.verifyCookie(c)
+	session, key, err := h.verifyCookieWithKey(c)
 	switch {
 	case err != nil:
 		h.renderLogin(c, http.StatusOK, redirect, "", alerts)
 	case redirect != "":
 		relativeRedirect(c, http.StatusSeeOther, redirect)
 	default:
-		h.renderLoggedIn(c, http.StatusOK, session, alerts)
+		h.renderLoggedIn(c, http.StatusOK, session, key, alerts)
 	}
 }
 
@@ -330,10 +339,10 @@ func (h *HandlerContext) setSessionCookie(c *gin.Context, value string, maxAge i
 // logout revokes the session of the request, if any, and redirects to
 // redirect or the login page.
 func (h *HandlerContext) logout(c *gin.Context, redirect string) {
-	if session, err := h.verifyCookie(c); err == nil {
+	if session, key, err := h.verifyCookieWithKey(c); err == nil {
 		if err = h.cookies.Revoke(*session); err != nil {
 			alert := ui.Alert{Level: ui.AlertDanger, Heading: "Failed to revoke the session", Message: err.Error()}
-			h.renderLoggedIn(c, http.StatusInternalServerError, session, []ui.Alert{alert})
+			h.renderLoggedIn(c, http.StatusInternalServerError, session, key, []ui.Alert{alert})
 			return
 		}
 	}
@@ -368,7 +377,7 @@ func (h *HandlerContext) handleLogoutPost(c *gin.Context) {
 		return
 	}
 
-	session, err := h.verifyCookie(c)
+	session, key, err := h.verifyCookieWithKey(c)
 	if err != nil {
 		relativeRedirect(c, http.StatusSeeOther, "login")
 		return
@@ -376,12 +385,12 @@ func (h *HandlerContext) handleLogoutPost(c *gin.Context) {
 	id, err := ulid.ParseStrict(idParam)
 	if err != nil {
 		alert := ui.Alert{Level: ui.AlertDanger, Heading: "Invalid session", Message: err.Error()}
-		h.renderLoggedIn(c, http.StatusBadRequest, session, []ui.Alert{alert})
+		h.renderLoggedIn(c, http.StatusBadRequest, session, key, []ui.Alert{alert})
 		return
 	}
 	if err = h.cookies.RevokeID(session.Username, id); err != nil {
 		alert := ui.Alert{Level: ui.AlertDanger, Heading: "Failed to revoke the session", Message: err.Error()}
-		h.renderLoggedIn(c, http.StatusInternalServerError, session, []ui.Alert{alert})
+		h.renderLoggedIn(c, http.StatusInternalServerError, session, key, []ui.Alert{alert})
 		return
 	}
 	relativeRedirect(c, http.StatusSeeOther, "login")

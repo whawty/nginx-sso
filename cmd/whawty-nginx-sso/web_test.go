@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/whawty/nginx-sso/cookie"
+	"github.com/whawty/nginx-sso/ui"
 )
 
 type testAuthBackend map[string]string
@@ -649,7 +650,7 @@ func loginAs(t *testing.T, h http.Handler, userAgent string) *http.Cookie {
 }
 
 func TestLoggedInPage(t *testing.T) {
-	h := newTestHandler(t, WebConfig{}, "example.com")
+	h, store := newTestHandlerAndStore(t, WebConfig{}, "example.com")
 	const (
 		firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 		android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
@@ -657,8 +658,16 @@ func TestLoggedInPage(t *testing.T) {
 	)
 
 	own := loginAs(t, h, firefox)
+	ownSession, err := store.Verify(own.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
 	body := request(h, http.MethodGet, "/login", nil, own).Body.String()
 	for _, want := range []string{
+		`<dt>Device</dt>`,
+		`<button class="session-id" type="button" aria-describedby="signature"><svg class="icon" aria-hidden="true" focusable="false"><use href="ui/vendor/icons.svg#info"/></svg><span class="visually-hidden">Session </span>` + ui.ShortID(ownSession.ID) + `</button>`,
+		`<span class="signature-label">Signed with</span><span class="signature-value">Ed25519</span>`,
+		`<span class="signature-label">Key</span><span class="signature-value">test <span class="chip chip-accent">current</span></span>`,
 		`Logged in as <strong>alice</strong>`,
 		`<a class="btn btn-sm" href="logout">`,
 		`Your login is valid for all services on <span class="target">example.com</span>.`,
@@ -686,7 +695,7 @@ func TestLoggedInPage(t *testing.T) {
 		t.Error("three sessions: page does not have a logout form with the session ID for each other session")
 	}
 	// newest first: Edge, then Chrome on Android
-	edgeAt, androidAt := strings.Index(body, `Log out<span class="visually-hidden"> Edge on Windows</span>`), strings.Index(body, `Log out<span class="visually-hidden"> Chrome on Android</span>`)
+	edgeAt, androidAt := strings.Index(body, `Log out<span class="visually-hidden"> Edge on Windows, session `), strings.Index(body, `Log out<span class="visually-hidden"> Chrome on Android, session `)
 	if edgeAt < 0 || androidAt < 0 || edgeAt > androidAt {
 		t.Errorf("three sessions: other sessions are not listed newest first (Edge at %d, Android at %d)", edgeAt, androidAt)
 	}
@@ -695,6 +704,97 @@ func TestLoggedInPage(t *testing.T) {
 	}
 	if n := strings.Count(body, "brand-firefox-browser"); n != 1 {
 		t.Errorf("three sessions: Firefox shows up %d times, want only for this device", n)
+	}
+
+	// each session shows its short ID, only the one of this device has the signature details
+	sessions, err := store.ListUser("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range sessions {
+		if s.ID == ownSession.ID {
+			continue
+		}
+		short := ui.ShortID(s.ID)
+		if !strings.Contains(body, `<span class="session-id"><span class="visually-hidden">Session </span>`+short+`</span>`) || !strings.Contains(body, `, session `+short+`</span></button>`) {
+			t.Errorf("three sessions: the short ID %s of another session is missing", short)
+		}
+	}
+	if n := strings.Count(body, `class="signature-tip"`); n != 1 {
+		t.Errorf("three sessions: %d signature details, want only the one of this device", n)
+	}
+}
+
+// The signature details tell which of the keys the cookie of this device was
+// signed with, and whether that key signs new cookies.
+func TestLoggedInPageSignatureKey(t *testing.T) {
+	newKey := func(algorithm string) (priv, pub string) {
+		privPem, pubPem, err := cookie.GenerateKey(algorithm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(privPem), string(pubPem)
+	}
+	newStore := func(keys ...cookie.SignerVerifierConfig) *cookie.Store {
+		conf := &cookie.Config{Keys: keys, Backend: cookie.StoreBackendConfig{InMemory: &cookie.InMemoryBackendConfig{}}}
+		st, err := cookie.NewStore(conf, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	oldPriv, oldPub := newKey("ed25519")
+	newPriv, _ := newKey("ml-dsa-44")
+
+	// the new key signs, the old one is still accepted
+	store := newStore(
+		cookie.SignerVerifierConfig{Name: "2026-12", MLDSA44: &cookie.KeyConfig{PrivKeyData: &newPriv}},
+		cookie.SignerVerifierConfig{Name: "2023-11", Ed25519: &cookie.KeyConfig{PubKeyData: &oldPub}},
+	)
+	prom, err := newMetricsHandler(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newWebHandler(&WebConfig{}, prom, store, testAuthBackend{"alice": "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := request(h, http.MethodGet, "/login", nil, loginAs(t, h, "")).Body.String()
+	for _, want := range []string{
+		`<span class="signature-value">ML-DSA-44</span>`,
+		`<span class="signature-value">2026-12 <span class="chip chip-accent">current</span></span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("cookie signed with the new key: page does not contain %s", want)
+		}
+	}
+
+	// a session from before the new key was added, the store doesn't know about
+	// it so there is no device to show either
+	oldStore := newStore(cookie.SignerVerifierConfig{Name: "2023-11", Ed25519: &cookie.KeyConfig{PrivKeyData: &oldPriv}})
+	value, _, err := oldStore.New("alice", cookie.AgentInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.Verify(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &http.Cookie{Name: store.Options().Name, Value: value}
+	body = request(h, http.MethodGet, "/login", nil, old).Body.String()
+	for _, want := range []string{
+		`<dt>Session</dt>`,
+		`<span class="visually-hidden">Session </span>` + ui.ShortID(session.ID) + `</button>`,
+		`<span class="signature-value">Ed25519</span>`,
+		`<span class="signature-value">2023-11</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("cookie signed with the old key: page does not contain %s", want)
+		}
+	}
+	if strings.Contains(body, "current</span>") {
+		t.Error("cookie signed with the old key: the key is shown as the current one")
 	}
 }
 

@@ -2,12 +2,12 @@
 .\"     Title: whawty-nginx-sso
 .\"    Author: [see the "AUTHORS" section]
 .\" Generator: DocBook XSL Stylesheets vsnapshot <http://docbook.sf.net/>
-.\"      Date: 12/05/2026
+.\"      Date: 12/06/2026
 .\"    Manual: \ \&
 .\"    Source: \ \&
 .\"  Language: English
 .\"
-.TH "WHAWTY\-NGINX\-SSO" "8" "12/05/2026" "\ \&" "\ \&"
+.TH "WHAWTY\-NGINX\-SSO" "8" "12/06/2026" "\ \&" "\ \&"
 .\" -----------------------------------------------------------------
 .\" * Define some portability stuff
 .\" -----------------------------------------------------------------
@@ -237,8 +237,20 @@ and
 The other sessions of the user, newest first, with the same values as
 \fBcurrent\fR\&.
 .RE
+.PP
+\fBkey\fR
+.RS 4
+The key the cookie of the request was signed with:
+\fBName\fR
+is its name in
+\fBcookie\&.keys\fR,
+\fBAlgo\fR
+the signature algorithm and
+\fBSigning\fR
+is true if the key signs new cookies\&.
+.RE
 .sp
-Besides the built\-in filters of pongo2 the templates can use \fBtimesince\fR and \fBtimeuntil\fR, which turn times into "2 hours ago" and "6 days from now", and \fBua_icon\fR: \fI{{ s\&.Agent|ua_icon:"Name" }}\fR is the name of the icon of the browser, "OS" and "DeviceType" work the same\&.
+Besides the built\-in filters of pongo2 the templates can use \fBtimesince\fR and \fBtimeuntil\fR, which turn times into "2 hours ago" and "6 days from now", and \fBua_icon\fR: \fI{{ s\&.Agent|ua_icon:"Name" }}\fR is the name of the icon of the browser, "OS" and "DeviceType" work the same\&. \fBshort_id\fR turns a session ID into its last 8 characters, which are random and tell the sessions of a user apart: \fI{{ s\&.ID|short_id }}\fR\&.
 .SH "BUGS"
 .sp
 Most likely there are some bugs in \fBwhawty\-nginx\-sso\fR\&. If you find a bug, please let the developers know at http://github\&.com/whawty/nginx\-sso\&. Of course, pull requests are preferred\&.

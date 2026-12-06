@@ -38,6 +38,7 @@ import (
 	"github.com/flosch/go-humanize"
 	"github.com/flosch/pongo2/v6"
 	"github.com/mileusna/useragent"
+	"github.com/oklog/ulid/v2"
 	"github.com/whawty/nginx-sso/cookie"
 )
 
@@ -46,6 +47,7 @@ func init() {
 	pongo2.RegisterFilter("timeuntil", filterTimeuntilTimesince)   //nolint:errcheck
 	pongo2.RegisterFilter("timesince", filterTimeuntilTimesince)   //nolint:errcheck
 	pongo2.RegisterFilter("naturaltime", filterTimeuntilTimesince) //nolint:errcheck
+	pongo2.RegisterFilter("short_id", filterShortID)               //nolint:errcheck
 }
 
 type AlertLevel string
@@ -184,4 +186,32 @@ func filterTimeuntilTimesince(in *pongo2.Value, param *pongo2.Value) (*pongo2.Va
 	}
 
 	return pongo2.AsValue(humanize.TimeDuration(basetime.Sub(paramtime))), nil
+}
+
+// ShortIDLength is the number of characters of the short form of session IDs.
+const ShortIDLength = 8
+
+// ShortID returns the short form of a session ID which users can use to tell
+// their sessions apart. It is made of the last characters of the ULID, which
+// are random. The first characters are the time the session was created at,
+// all sessions created within a few seconds share them.
+//
+// Within the sessions of one user these 40 random bits are unique enough: the
+// chance that two of 50 sessions share one is about one in a billion. Two
+// ULIDs which are created within the same millisecond by one instance never
+// share them, because the random part of the second one is the one of the
+// first one plus at most 2^32.
+func ShortID(id ulid.ULID) string {
+	s := id.String()
+	return s[len(s)-ShortIDLength:]
+}
+
+// filterShortID returns the short form of a session ID, see ShortID.
+func filterShortID(in *pongo2.Value, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
+	id, ok := in.Interface().(ulid.ULID)
+	if !ok {
+		err := fmt.Errorf("object type '%T' is not supported", in.Interface())
+		return nil, &pongo2.Error{Sender: "filter:short_id", OrigError: err}
+	}
+	return pongo2.AsValue(ShortID(id)), nil
 }
