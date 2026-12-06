@@ -232,9 +232,22 @@ func (opts *Options) fromConfig(conf *Config) {
 	opts.Secure = conf.Secure
 }
 
+// KeyInfo describes one of the keys of a store.
+type KeyInfo struct {
+	Name    string // the name of the key in the configuration
+	Algo    string // the signature algorithm, see SignerVerifier.Algo()
+	Signing bool   // whether this key signs new session cookies
+}
+
+type storeKey struct {
+	name    string
+	signing bool // whether this is the key in Store.signer
+	SignerVerifier
+}
+
 type Store struct {
 	conf    *Config
-	keys    []SignerVerifier
+	keys    []storeKey
 	signer  SignerVerifier
 	backend StoreBackend
 	infoLog *log.Logger
@@ -286,12 +299,14 @@ func (st *Store) initKeys(conf *Config) (err error) {
 			return
 		}
 
-		st.keys = append(st.keys, s)
+		k := storeKey{name: key.Name, SignerVerifier: s}
 		mode := "(verify-only)"
 		if s.CanSign() && st.signer == nil {
 			st.signer = s
+			k.signing = true
 			mode = "(*sign* and verify)"
 		}
+		st.keys = append(st.keys, k)
 		st.dbgLog.Printf("cookie-store: loaded %s key '%s' %s", s.Algo(), key.Name, mode)
 	}
 	if len(st.keys) < 1 {
@@ -518,14 +533,15 @@ func (st *Store) New(username string, ai AgentInfo) (value string, opts Options,
 	return
 }
 
-func (st *Store) verify(value string) (s Session, err error) {
+func (st *Store) verify(value string) (s Session, key KeyInfo, err error) {
 	var v Value
 	if err = v.FromString(value); err != nil {
 		return
 	}
 
-	for _, key := range st.keys {
-		if err = key.Verify(v.payload, v.signature); err == nil {
+	for _, k := range st.keys {
+		if err = k.Verify(v.payload, v.signature); err == nil {
+			key = KeyInfo{Name: k.name, Algo: k.Algo(), Signing: k.signing}
 			break
 		}
 	}
@@ -558,8 +574,16 @@ func (st *Store) verify(value string) (s Session, err error) {
 }
 
 func (st *Store) Verify(value string) (s Session, err error) {
-	s, err = st.verify(value)
+	s, _, err = st.VerifyWithKey(value)
+	return
+}
+
+// VerifyWithKey verifies the session cookie like Verify and also returns which
+// of the keys the signature was made with.
+func (st *Store) VerifyWithKey(value string) (s Session, key KeyInfo, err error) {
+	s, key, err = st.verify(value)
 	if err != nil {
+		key = KeyInfo{}
 		cookiesVerifiedFailed.WithLabelValues().Inc()
 	} else {
 		cookiesVerifiedSuccess.WithLabelValues().Inc()

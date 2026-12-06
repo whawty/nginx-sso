@@ -376,7 +376,7 @@ func TestNewThenVerifyMultipleKeys(t *testing.T) {
 		t.Fatal("signature signed by unknown signer should not verify")
 	}
 
-	st.keys = append(st.keys, testSigner)
+	st.keys = append(st.keys, storeKey{name: "test", SignerVerifier: testSigner})
 	_, err = st.Verify(testValue.String())
 	if err != nil {
 		t.Fatal("unexpected error:", err)
@@ -711,5 +711,64 @@ func TestCookieSize(t *testing.T) {
 		if err == nil || value != "" {
 			t.Fatalf("creating a cookie which is too big using %s should fail", st.signer.Algo())
 		}
+	}
+}
+
+func TestVerifyWithKey(t *testing.T) {
+	newStore := func(keys ...SignerVerifierConfig) *Store {
+		conf := &Config{Name: "some-prefix", Keys: keys}
+		conf.Backend = StoreBackendConfig{InMemory: &InMemoryBackendConfig{}}
+		st, err := NewStore(conf, nil, nil, nil)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		return st
+	}
+	// the key which signs new cookies comes second, the first one can only verify
+	st := newStore(
+		SignerVerifierConfig{Name: "old", Ed25519: &KeyConfig{PubKeyData: &testPubKeyEd25519Pem}},
+		SignerVerifierConfig{Name: "new", MLDSA44: &KeyConfig{PrivKeyData: &testPrivKeyMLDSA44Pem}},
+	)
+	old := newStore(SignerVerifierConfig{Name: "old", Ed25519: &KeyConfig{PrivKeyData: &testPrivKeyEd25519Pem}})
+
+	for _, tc := range []struct {
+		signer *Store
+		want   KeyInfo
+	}{
+		{st, KeyInfo{Name: "new", Algo: "ML-DSA-44", Signing: true}},
+		{old, KeyInfo{Name: "old", Algo: "Ed25519", Signing: false}},
+	} {
+		value, _, err := tc.signer.New("test-user", AgentInfo{})
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		session, key, err := st.VerifyWithKey(value)
+		if err != nil {
+			t.Fatal("unexpected error:", err)
+		}
+		if session.Username != "test-user" {
+			t.Errorf("wrong username: %s", session.Username)
+		}
+		if key != tc.want {
+			t.Errorf("cookie signed with key '%s': got %+v, want %+v", tc.want.Name, key, tc.want)
+		}
+	}
+
+	value, _, err := st.New("test-user", AgentInfo{})
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	session, err := st.Verify(value)
+	if err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	if err = st.Revoke(session); err != nil {
+		t.Fatal("unexpected error:", err)
+	}
+	if _, key, err := st.VerifyWithKey(value); err == nil || key != (KeyInfo{}) {
+		t.Errorf("revoked cookie: got key %+v and error %v, want no key and an error", key, err)
+	}
+	if _, key, err := st.VerifyWithKey("not-a-cookie"); err == nil || key != (KeyInfo{}) {
+		t.Errorf("invalid cookie: got key %+v and error %v, want no key and an error", key, err)
 	}
 }
